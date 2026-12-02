@@ -2,9 +2,10 @@
    앱 전체가 index.html 한 파일에 들어 있어서(외부 CDN 없음) 캐시 목록도 짧습니다.
    - 설치 시 핵심 파일을 미리 받아 둡니다 → 비행기 모드에서도 앱이 열립니다.
    - 화면 이동(navigate)은 "네트워크 먼저, 실패하면 캐시" → 새 버전을 빨리 받습니다.
-   - 나머지 파일은 "캐시 먼저" → 두 번째 실행부터는 즉시 뜹니다. */
+   - 나머지 파일은 "캐시 먼저" → 두 번째 실행부터는 즉시 뜹니다.
+   - 라이선스 확인(Supabase)과 관리자 화면(admin.html)은 절대 캐시하지 않습니다. */
 
-const VERSION = '1.0.5';
+const VERSION = '1.1.0';
 const CACHE = 'goji-analyzer-' + VERSION;
 const PRECACHE = [
   './',
@@ -16,6 +17,14 @@ const PRECACHE = [
   './icon-512-maskable.png'
 ];
 const OFFLINE_URL = './index.html';
+
+/* 관리자 화면과 라이선스 확인 요청은 캐시 대상이 아니다 */
+function isNoCache(url){
+  if(/\/admin\.html$/i.test(url.pathname)) return true;
+  if(/\/admin$/i.test(url.pathname)) return true;
+  if(/supabase\.co$/i.test(url.hostname)) return true;   /* 다른 출처라 아래에서 이미 걸러지지만 명시 */
+  return false;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -49,8 +58,9 @@ self.addEventListener('fetch', (event) => {
 
   let url;
   try { url = new URL(req.url); } catch (e) { return; }
-  if (url.origin !== self.location.origin) return; // 외부 요청은 손대지 않는다
+  if (url.origin !== self.location.origin) return; // 외부 요청(라이선스 API 등)은 손대지 않는다
   if (url.pathname.endsWith('/sw.js')) return;     // 서비스 워커 자신은 브라우저에 맡긴다
+  if (isNoCache(url)) return;                       // admin.html 은 항상 네트워크에서 새로
 
   if (req.mode === 'navigate') {
     event.respondWith((async () => {

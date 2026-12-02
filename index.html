@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 고지분석기 v1.0.5 (2026-12-01) — + PDF 더 추가하기 버튼 · 핵심 요약 2탭 · 고지 항목을 입원/수술/7일↑통원/30일↑투약/확인필요로 분리 -->
+<!-- 고지분석기 v1.1.0 (2026-12-02) — 구매자 라이선스(기기 2대 제한) 잠금 추가 · v1.0.5 기능 그대로 -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -236,15 +236,54 @@ body{
   background:#111827; color:#fff; font-size:13.5px; font-weight:700; padding:13px 20px; border-radius:14px;
   transition:opacity .18s, transform .18s; z-index:99; max-width:82vw; text-align:center;}
 .toast.show{opacity:1; transform:translate(-50%,0);}
+/* ── 라이선스 잠금 ── */
+.lock{position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center;
+  padding:24px 18px; background:linear-gradient(180deg,#0f2544 0%,#16325c 55%,#1b3f6e 100%);
+  overflow-y:auto; -webkit-overflow-scrolling:touch;}
+.lock[hidden]{display:none !important;}
+.lockbox{width:100%; max-width:400px; background:#fff; border-radius:24px; padding:30px 22px 22px; text-align:left;}
+.lockeyebrow{margin:0 0 6px; font-size:12px; font-weight:800; letter-spacing:.06em; color:var(--teal);}
+.locktitle{margin:0; font-size:26px; font-weight:800; letter-spacing:-.03em; color:var(--navy);}
+.lockdesc{margin:10px 0 18px; font-size:13.5px; color:var(--ink2); line-height:1.55;}
+.lockinput{width:100%; border:1.5px solid #d3dbe6; border-radius:14px; padding:14px; font-size:17px; font-weight:700;
+  font-family:inherit; letter-spacing:.06em; color:var(--navy); background:#fbfcfe; text-transform:uppercase;}
+.lockinput:focus{outline:none; border-color:var(--navy); background:#fff;}
+.lockbtn{margin-top:10px; width:100%; border:0; border-radius:14px; background:var(--navy); color:#fff;
+  font-family:inherit; font-size:16px; font-weight:800; padding:15px; cursor:pointer;}
+.lockbtn:disabled{opacity:.6;}
+.lockmsg{margin:12px 0 0; font-size:13px; line-height:1.55; padding:12px 13px; border-radius:12px; font-weight:600;
+  background:#fdecec; color:#a12020;}
+.lockmsg.ok{background:var(--tealbg); color:#0b5c50;}
+.lockdev{margin:0 0 10px; font-size:12px; color:var(--ink3); font-weight:600;}
+.lockfoot{margin:16px 0 0; padding-top:14px; border-top:1px solid var(--line); font-size:12px; color:var(--ink3); line-height:1.6;}
+.licbadge{margin:12px 0 0; display:inline-block; font-size:11.5px; font-weight:700; color:var(--teal);
+  background:var(--tealbg); border-radius:99px; padding:5px 11px; letter-spacing:-.01em;}
 </style>
 </head>
 <body>
-<div class="wrap">
+
+<!-- ══ 라이선스 잠금 화면 ══ -->
+<div class="lock" id="lockScreen">
+  <div class="lockbox">
+    <p class="lockeyebrow">보험번역소 · 전용 라이선스</p>
+    <h1 class="locktitle">고지분석기</h1>
+    <p class="lockdesc">구매할 때 받으신 <b>라이선스 코드</b>를 넣어 주세요.<br>한 코드로 기기 2대까지 쓸 수 있습니다.</p>
+    <p class="lockdev" id="lockDevice"></p>
+    <input class="lockinput" id="lockCode" type="text" autocomplete="off" autocapitalize="characters"
+           spellcheck="false" placeholder="예: GOJI-XXXX-XXXX" aria-label="라이선스 코드">
+    <button class="lockbtn" id="lockBtn" type="button">인증하기</button>
+    <p class="lockmsg" id="lockMsg" hidden></p>
+    <p class="lockfoot">처음 인증하면 이 기기가 자동으로 등록됩니다.<br>기기 변경·초기화가 필요하시면 판매자(보험번역소)에게 문의해 주세요.</p>
+  </div>
+</div>
+
+<div class="wrap" id="appRoot" hidden>
 
   <header class="hd">
     <p class="eyebrow">심평원 3종 PDF</p>
     <h1>고지항목 정리</h1>
     <p class="sub">PDF를 넣으면 보험사에 알릴 항목만 뽑아 드려요</p>
+    <p class="licbadge" id="licBadge" hidden></p>
   </header>
 
   <!-- ══ 업로드 ══ -->
@@ -2542,6 +2581,191 @@ function buildSummary(A,M,R,opt){
     buildReport:buildReport, buildReportText:buildReportText, autoFlags:autoFlags};
 })();
 
+</script>
+
+<!-- ══ 라이선스(2대 기기 제한) 인증 ══ -->
+<script>
+(function(){
+  /* Supabase 프로젝트: goji-license (프로젝트 ref koxiplgyjjjhmhfztxlk)
+     여기 들어가는 값은 공개되어도 되는 Project URL과 publishable(anon) 키뿐입니다.
+     service_role 키는 절대 넣지 않습니다. */
+  var SUPABASE_URL = 'https://koxiplgyjjjhmhfztxlk.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_8bwrGiIJd2pDx_RnZ6mmFw_f2C20E6K';
+
+  var K_ID='goji.deviceId', K_LIC='goji.license';
+  var GRACE_MS = 3*24*60*60*1000;      /* 네트워크가 끊겼을 때 마지막 확인 후 허용 시간 */
+  var RECHECK_MS = 10*60*1000;         /* 앱으로 돌아왔을 때 재확인 간격 */
+
+  function el(id){ return document.getElementById(id); }
+
+  function deviceLabel(){
+    var ua = navigator.userAgent || '';
+    if(/Android/i.test(ua)) return /Mobile/i.test(ua) ? 'Android 모바일' : 'Android 태블릿';
+    if(/iPhone|iPod/i.test(ua)) return 'iPhone';
+    if(/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+    if(/Windows/i.test(ua)) return 'Windows PC';
+    if(/Macintosh|Mac OS X/i.test(ua)) return 'Mac';
+    if(/Linux/i.test(ua)) return 'Linux PC';
+    return '기타 기기';
+  }
+
+  function uuid(){
+    try{ if(window.crypto && crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
+    try{
+      var b = new Uint8Array(16); crypto.getRandomValues(b);
+      b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+      var h = ''; for(var i=0;i<16;i++) h += ('0'+b[i].toString(16)).slice(-2);
+      return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+    }catch(e){
+      return 'dev-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+    }
+  }
+
+  function deviceId(){
+    var v = null;
+    try{ v = localStorage.getItem(K_ID); }catch(e){}
+    if(!v){ v = uuid(); try{ localStorage.setItem(K_ID, v); }catch(e){} }
+    return v;
+  }
+
+  function readLic(){ try{ return JSON.parse(localStorage.getItem(K_LIC) || 'null'); }catch(e){ return null; } }
+  function saveLic(o){ try{ localStorage.setItem(K_LIC, JSON.stringify(o)); }catch(e){} }
+  function clearLic(){ try{ localStorage.removeItem(K_LIC); }catch(e){} }
+
+  function rpc(fn, body){
+    return fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', 'apikey': SUPABASE_KEY },
+      body: JSON.stringify(body)
+    }).then(function(r){
+      return r.text().then(function(t){
+        var j = null; try{ j = JSON.parse(t); }catch(e){}
+        if(!r.ok){
+          var err = new Error((j && (j.message || j.hint)) || ('HTTP ' + r.status));
+          err.http = r.status; err.body = j; throw err;
+        }
+        return j;
+      });
+    });
+  }
+
+  function reasonText(res){
+    var r = res && res.reason;
+    if(r === 'device_limit_reached'){
+      var mx = (res && res.max_devices) || 2;
+      return '이미 최대 허용 기기(' + mx + '대)에 등록된 코드입니다. 기기 변경·초기화가 필요하시면 판매자(보험번역소)에게 문의해 주세요.';
+    }
+    if(r === 'inactive')  return '이 코드는 현재 사용이 중지되었습니다. 판매자(보험번역소)에게 문의해 주세요.';
+    if(r === 'not_found') return '코드를 찾을 수 없습니다. 구매할 때 받은 코드를 다시 확인해 주세요.';
+    if(r === 'bad_device')return '이 기기 정보를 읽지 못했습니다. 브라우저를 새로고침한 뒤 다시 시도해 주세요.';
+    return '인증하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  }
+
+  function showLock(msg){
+    var app = el('appRoot'), lock = el('lockScreen');
+    if(app) app.hidden = true;
+    if(lock) lock.hidden = false;
+    var b = el('licBadge'); if(b) b.hidden = true;
+    var m = el('lockMsg');
+    if(m){
+      if(msg){ m.hidden = false; m.textContent = msg; }
+      else { m.hidden = true; m.textContent = ''; }
+    }
+    var d = el('lockDevice'); if(d) d.textContent = '이 기기: ' + deviceLabel();
+    var lb = el('lockBtn'); if(lb){ lb.disabled = false; lb.textContent = '인증하기'; }
+  }
+
+  function unlock(info){
+    var app = el('appRoot'), lock = el('lockScreen');
+    if(lock) lock.hidden = true;
+    if(app) app.hidden = false;
+    var b = el('licBadge');
+    if(b && info){
+      b.hidden = false;
+      b.textContent = '🔒 전용 라이선스: ' + (info.buyer_name || '') +
+        ' (' + (info.devices_count || 0) + '/' + (info.max_devices || 2) + '대)';
+      b.title = '';
+    }
+  }
+
+  /* 서버 확인: 성공하면 열고, 실패하면 잠근다 */
+  function verify(code){
+    return rpc('verify_license', {
+      p_code: code,
+      p_device_id: deviceId(),
+      p_device_label: deviceLabel()
+    }).then(function(res){
+      if(res && res.ok){
+        saveLic({ code: code, buyer_name: res.buyer_name, devices_count: res.devices_count,
+                  max_devices: res.max_devices, checked_at: Date.now() });
+        unlock(res);
+      } else {
+        clearLic();
+        showLock(reasonText(res));
+      }
+      return res;
+    });
+  }
+
+  /* 저장된 라이선스로 백그라운드 재확인 — 차단·초기화되면 즉시 다시 잠금 */
+  function recheck(){
+    var lic = readLic();
+    if(!lic || !lic.code) return;
+    verify(lic.code).catch(function(err){
+      if(!err.http){
+        /* 오프라인: 마지막 확인이 3일 이내면 그대로 사용 */
+        if(lic.checked_at && (Date.now() - lic.checked_at) < GRACE_MS){
+          var b = el('licBadge');
+          if(b){ b.title = '오프라인 상태 · 마지막 확인 ' + new Date(lic.checked_at).toLocaleString('ko-KR'); }
+          return;
+        }
+        showLock('인터넷에 연결되어 있지 않아 라이선스를 확인하지 못했습니다. 연결한 뒤 다시 열어 주세요.');
+        return;
+      }
+      if(err.http >= 500) return;   /* 서버 일시 오류는 앱을 막지 않는다 */
+      showLock(null);
+    });
+  }
+
+  function submitCode(){
+    var input = el('lockCode');
+    var code = (input && input.value ? input.value : '').trim();
+    if(!code){ showLock('라이선스 코드를 입력해 주세요.'); return; }
+    var btn = el('lockBtn');
+    if(btn){ btn.disabled = true; btn.textContent = '확인 중…'; }
+    var m = el('lockMsg'); if(m){ m.hidden = true; m.textContent = ''; }
+    verify(code).catch(function(err){
+      if(!err.http) showLock('인터넷에 연결되어 있지 않습니다. 연결한 뒤 다시 시도해 주세요.');
+      else showLock('확인 중 문제가 생겼습니다(' + (err.body && err.body.message ? err.body.message : ('HTTP ' + err.http)) + '). 잠시 뒤 다시 시도해 주세요.');
+    }).then(function(){
+      if(btn){ btn.disabled = false; btn.textContent = '인증하기'; }
+    });
+  }
+
+  function boot(){
+    var lic = readLic();
+    if(lic && lic.code){
+      unlock(lic);      /* 일단 열고(오프라인에서도 PDF 작업 가능) */
+      recheck();        /* 서버에 다시 물어 차단·초기화면 잠근다 */
+    }else{
+      showLock(null);
+    }
+    var btn = el('lockBtn');
+    if(btn) btn.addEventListener('click', submitCode);
+    var input = el('lockCode');
+    if(input) input.addEventListener('keydown', function(e){ if(e.key === 'Enter') submitCode(); });
+
+    document.addEventListener('visibilitychange', function(){
+      if(document.visibilityState !== 'visible') return;
+      var l = readLic(); if(!l) return;
+      if(Date.now() - (l.checked_at || 0) < RECHECK_MS) return;
+      recheck();
+    });
+  }
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
 </script>
 
 <!-- PWA: 홈 화면에 추가 + 오프라인 실행 -->
